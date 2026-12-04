@@ -146,6 +146,43 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 MESSAGE_PREFIX = "📊 [INDICES]"
 
 
+# ------------------------------------------------------------
+# MUTED INSTRUMENTS — no Telegram messages for these tickers.
+#
+# GOLD is muted as of 2026-12-04 (user request: stop the gold
+# alerts). Everything else keeps working:
+#   * price_collector still stores GOLD candles in prices.db
+#   * outcome_tracker still resolves GOLD signals already sent
+#   * US30 / US100 signals are delivered as before
+# Only the delivery step is skipped, so re-enabling is one line.
+#
+# Override in the root .env without touching code:
+#   INDICES_NOTIFY_OFF=GOLD,US30   mute more instruments
+#   INDICES_NOTIFY_OFF=            empty -> every instrument alerts again
+# ------------------------------------------------------------
+
+DEFAULT_NOTIFY_OFF = "GOLD"
+
+
+def parse_notify_off(raw):
+    """'GOLD, us30 ' -> {'GOLD', 'US30'}; '' -> set() (nothing muted)."""
+    return {
+        part.strip().upper()
+        for part in str(raw).split(",")
+        if part.strip()
+    }
+
+
+NOTIFY_OFF = parse_notify_off(
+    os.environ.get("INDICES_NOTIFY_OFF", DEFAULT_NOTIFY_OFF)
+)
+
+
+def notifications_enabled(ticker_key):
+    """False when this instrument's signals must not reach Telegram."""
+    return str(ticker_key).strip().upper() not in NOTIFY_OFF
+
+
 # ============================================================
 # MARKET HOURS
 #

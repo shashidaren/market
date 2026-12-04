@@ -79,6 +79,9 @@ def fetch_gold_data():
 
 def send_telegram(message):
     if not config.TELEGRAM_ENABLED:
+        # Retired module: alerts are off by default. Nothing is sent and
+        # nothing is marked as alerted, so state stays intact.
+        log.info("Telegram disabled (gold-watcher retired) — alert suppressed")
         return False
 
     url = f"https://api.telegram.org/bot{config.TELEGRAM_TOKEN}/sendMessage"

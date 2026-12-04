@@ -12,6 +12,7 @@ from indices_config import (
     TICKERS,
     SIGNAL_CONFIG,
     DB_PATH,
+    notifications_enabled,
 )
 
 from signal_engine import (
@@ -157,7 +158,22 @@ def track_record(ticker):
 # TELEGRAM SEND
 # ============================================================
 
-def send_telegram(text):
+def send_telegram(text, ticker=None):
+    """Deliver a message. `ticker` applies the per-instrument mute.
+
+    Callers that know which instrument a message belongs to should pass
+    it, so a muted instrument (GOLD by default) can never be delivered —
+    including from the preflight test path.
+    """
+
+    if ticker is not None and not notifications_enabled(ticker):
+
+        logger.info(
+            "%s: Telegram alerts are muted — message not sent",
+            ticker,
+        )
+
+        return False
 
     if not TELEGRAM_BOT_TOKEN:
         logger.error(
@@ -239,11 +255,25 @@ def main():
 
     for signal in signals:
 
+        # Muted instruments (GOLD by default) are dropped here: not
+        # formatted, not sent, not logged to signals_sent. This is a
+        # deliberate skip, not a delivery failure.
+        if not notifications_enabled(signal["ticker"]):
+
+            logger.info(
+                "%s: %s signal skipped — Telegram alerts muted "
+                "(INDICES_NOTIFY_OFF)",
+                signal["ticker"],
+                signal["type"],
+            )
+
+            continue
+
         message = format_message(
             signal
         )
 
-        if send_telegram(message):
+        if send_telegram(message, ticker=signal["ticker"]):
 
             log_signal(signal)
 

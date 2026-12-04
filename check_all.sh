@@ -12,6 +12,11 @@
 #
 # gold-watcher was RETIRED on 2026-09-25 (unused): no preflight, and the
 # service is expected to be disabled — see gold-watcher/README.md.
+# Its alerts are also hard-off in config.py since 2026-12-04.
+#
+# Gold Telegram alerts are OFF in indices_signal too (NOTIFY_OFF=GOLD):
+# its preflight prints "Telegram muted for GOLD", and --send-test uses the
+# first non-muted instrument (US30) instead of a fake GOLD signal.
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

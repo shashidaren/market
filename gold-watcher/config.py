@@ -38,7 +38,12 @@ def _load_env(path=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "
 
 _load_env()
 
-TELEGRAM_ENABLED    = True
+# RETIRED 2026-09-25 — gold alerts are OFF (see README.md). This is a hard
+# kill switch at the send boundary: even if this daemon is started again,
+# send_telegram() returns immediately and never contacts Telegram.
+# Deliberate re-enable needs BOTH this flag and a valid token/chat id:
+#   GOLD_WATCHER_TELEGRAM_ENABLED=1
+TELEGRAM_ENABLED    = _os.environ.get("GOLD_WATCHER_TELEGRAM_ENABLED", "0").strip().lower() in ("1", "true", "yes", "on")
 TELEGRAM_TOKEN      = _os.environ.get("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID    = _os.environ.get("TELEGRAM_CHAT_ID", "")
 

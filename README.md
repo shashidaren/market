@@ -22,7 +22,13 @@ The dashboard runs on port 5000: `python3 app.py`.
 | `collector.py` → `scorer.py` | RSS headlines → SQLite → rule-based relevance + FinBERT sentiment |
 | `announcements_signal/` | Bursa announcements/insider pipeline → signals + Telegram |
 | `fx_signal/` | FX price collection, signal engine, outcome tracking, Telegram |
-| `indices_signal/` | same for indices |
+| `indices_signal/` | same for indices (GOLD alerts **muted** — see below) |
+
+**Gold Telegram alerts are off** (2026-12-04). `indices_signal` still collects
+gold prices but does not message them (`INDICES_NOTIFY_OFF`, default `GOLD`),
+and the retired `gold-watcher/` daemon is hard-disabled in its config. US30 /
+US100, FX and announcements alerts are unaffected. Details and the re-enable
+switch: [`HANDOFF.md`](HANDOFF.md) §0.
 
 ## Company registry
 
@@ -51,7 +57,9 @@ python3 tickers.py suggest --days 7
 
 ```bash
 python3 -m unittest test_tickers.py test_top_mover.py test_insider_movers.py test_yahoo_client.py test_institutions.py
-cd announcements_signal && python3 -m unittest test_telegram_bot.py
+(cd announcements_signal && python3 -m unittest test_telegram_bot.py)
+(cd indices_signal && python3 -m unittest test_telegram_mute.py)   # gold mute
+(cd gold-watcher && python3 -m unittest test_disabled.py)          # kill switch
 ./test_autosync.sh
 ```
 
