@@ -1,7 +1,10 @@
 # HANDOFF — shashidaren/market
 
-_Last updated 2026-11-17 (session `arena/127976d3-market`). Start here in any
+_Last updated 2026-12-04 (session `arena/082e9d6b-market`). Start here in any
 new session on this repo._
+
+**2026-12-04 session: gold Telegram alerts are turned OFF (§0). No other
+behaviour changed — US30 / US100, FX and announcements alerts are untouched.**
 
 **2026-11-17 session added one tab (§3a): `/institutions` — what EPF, KWAP and
 Amanah Saham Bumiputera are buying or selling, newest filing first. It reads
@@ -18,6 +21,60 @@ Three things landed in this session:
 
 ---
 
+## 0. Gold Telegram alerts — OFF (2026-12-04)
+
+There were **two** gold alert paths. Both are now silent.
+
+| Path | Was | Now |
+|---|---|---|
+| `indices_signal` (`GOLD` = `GC=F`) | **live** — this is what was actually sending the `📊 [INDICES] 🥇 Gold (XAU/USD)` messages | muted: `indices_config.NOTIFY_OFF = {"GOLD"}`, enforced in `telegram_bot.main()` **and** in `send_telegram(text, ticker=...)` |
+| `gold-watcher/` daemon | retired 2026-09-25, but `TELEGRAM_ENABLED` was still `True` | hard off: `TELEGRAM_ENABLED` defaults to `False`, `send_telegram()` returns before any HTTP call |
+
+**What still runs:** `price_collector.py` keeps storing GOLD candles,
+`outcome_tracker.py` keeps resolving GOLD signals that were already sent, and
+the engine still analyses GOLD — only delivery is skipped (logged as
+`GOLD: BUY signal skipped — Telegram alerts muted`, *not* as a failure).
+US30 / US100 signals are delivered exactly as before.
+
+### Re-enable / mute more (no code edit needed)
+
+Root `.env` on the server — the environment always wins over the default:
+
+```bash
+INDICES_NOTIFY_OFF=            # empty: every instrument alerts again (gold back on)
+INDICES_NOTIFY_OFF=GOLD,US30   # mute more than one
+GOLD_WATCHER_TELEGRAM_ENABLED=1  # only if you deliberately revive the retired daemon
+```
+
+⚠️ If `/opt/market/.env` already sets `INDICES_NOTIFY_OFF`, that value wins
+over the new `GOLD` default — check it if gold messages ever come back.
+
+### Deploy
+
+1. Merge the PR to `main`. Autosync (`deploy/market-autosync.timer`, every
+   5 min, **main only**) pulls it onto the server — see §4 / `WORKFLOW.md`.
+2. **No restart needed for the indices pipeline**: cron starts a fresh
+   Python process each run, so the next tick imports the muted config.
+3. `gold-watcher` is a **long-running daemon** — a repo change cannot stop a
+   process that is already running. If it is up on the box, stop it once:
+   ```bash
+   systemctl disable --now gold-watcher
+   systemctl status gold-watcher      # expect: inactive (dead)
+   ```
+
+### Verify
+
+```bash
+cd indices_signal && python3 -m unittest test_telegram_mute.py -v   # 15 tests
+cd ../gold-watcher && python3 -m unittest test_disabled.py -v       # 5 tests
+./check_all.sh
+#   indices preflight now prints: [WARN] Telegram muted for GOLD
+#   ./check_all.sh --send-test sends its indices test as US30, never GOLD
+grep -n INDICES_NOTIFY_OFF /opt/market/.env    # unset, or GOLD
+```
+
+---
+
 ## 1. Current state
 
 | Item | State |
@@ -27,7 +84,8 @@ Three things landed in this session:
 | Server | `/opt/market`, logged in as **root**, **`sudo` is not installed** |
 | Dashboard | systemd `market-dashboard` → `/usr/bin/python3 /opt/market/app.py`, port 5000, runs as root |
 | Tabs | `/` news · `/insider` · `/movers` · `/top` · `/institutions` (new) |
-| gold-watcher | **RETIRED 2026-09-25** — see `gold-watcher/README.md` |
+| gold-watcher | **RETIRED 2026-09-25**; alerts hard-off in `config.py` since 2026-12-04 — see `gold-watcher/README.md` |
+| Gold Telegram alerts | **OFF** in both paths (indices `GOLD` muted + gold-watcher disabled) — §0 |
 
 ### First things to do on the server
 

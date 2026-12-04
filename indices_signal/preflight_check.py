@@ -6,10 +6,14 @@ signals without waiting for a real 4H setup.
 Usage (on the server):
 
     python3 preflight_check.py                # read-only checks
-    python3 preflight_check.py --send-test    # + sends a FAKE formatted GOLD
+    python3 preflight_check.py --send-test    # + sends a FAKE formatted
                                               #   signal through the real
                                               #   format_message + send_telegram
                                               #   (NOT logged to signals_sent)
+
+The test signal uses the first instrument that is NOT muted. GOLD alerts
+are muted by default (indices_config.NOTIFY_OFF), so the test normally
+goes out as US30 — a muted instrument is never sent, even from here.
 
 Note: the real pipeline entry point is telegram_bot.py (engine runs inside
 it). Its cron line is currently commented out in crontab — re-enable it
@@ -63,6 +67,16 @@ def check_deps():
             report(False, f"dependency: {mod}", "pip install " + mod)
 
 
+def last_price(symbol):
+    """Latest hourly close for `symbol`, or None. Never raises."""
+    try:
+        import yfinance as yf
+        df = yf.Ticker(symbol).history(period="1d", interval="1h")
+        return None if df.empty else float(df["Close"].iloc[-1])
+    except Exception:
+        return None
+
+
 def check_yahoo():
     try:
         import yfinance as yf
@@ -73,6 +87,20 @@ def check_yahoo():
     except Exception as e:
         report(False, "Yahoo Finance feed", str(e))
         return None
+
+
+def check_notify_mutes():
+    """Show which instruments are silenced, so a quiet bot is not a mystery."""
+    from indices_config import TICKERS, NOTIFY_OFF, notifications_enabled
+    muted = [t for t in TICKERS if not notifications_enabled(t)]
+    if muted:
+        print(f"{WARN} Telegram muted for {', '.join(muted)} — no alerts for these "
+              "(set INDICES_NOTIFY_OFF= in .env to re-enable)")
+    else:
+        print(f"{OK} Telegram alerts enabled for all instruments: {', '.join(TICKERS)}")
+    unknown = NOTIFY_OFF - set(TICKERS)
+    if unknown:
+        print(f"{WARN} INDICES_NOTIFY_OFF names unknown instrument(s): {', '.join(sorted(unknown))}")
 
 
 def check_telegram():
@@ -111,11 +139,28 @@ def check_db():
 
 
 def send_test_signal(live_price):
-    """Send a FAKE gold signal through the real formatting + delivery path."""
+    """Send a FAKE signal through the real formatting + delivery path.
+
+    Uses the first instrument that is not muted, so the test still proves
+    delivery while gold alerts stay off.
+    """
+    from indices_config import TICKERS, notifications_enabled
     from telegram_bot import format_message, send_telegram
-    price = live_price or 4500.0
+
+    ticker = next((t for t in TICKERS if notifications_enabled(t)), None)
+    if ticker is None:
+        print(f"{WARN} test signal skipped — every instrument is muted "
+              "(INDICES_NOTIFY_OFF); nothing to deliver")
+        return
+
+    cfg = TICKERS[ticker]
+    if ticker == "GOLD":
+        price = live_price or 4500.0
+    else:
+        price = last_price(cfg["yahoo_symbol"]) or 10000.0
+
     sig = {
-        "ticker": "GOLD",
+        "ticker": ticker,
         "type": "BUY",
         "price": price,
         "sl": price - 30.0,
@@ -132,15 +177,16 @@ def send_test_signal(live_price):
             "verifies formatting + Telegram delivery end-to-end",
         ],
     }
-    ok = send_telegram(format_message(sig))
-    report(ok, "test signal delivery",
+    ok = send_telegram(format_message(sig), ticker=ticker)
+    report(ok, f"test signal delivery ({ticker})",
            "check your Telegram! (not logged to signals_sent)" if ok else "send failed")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--send-test", action="store_true",
-                    help="send a fake formatted GOLD signal to Telegram")
+                    help="send a fake formatted signal to Telegram "
+                         "(first non-muted instrument)")
     args = ap.parse_args()
 
     print("─" * 60)
@@ -148,6 +194,7 @@ if __name__ == "__main__":
     print("─" * 60)
     check_env()
     check_deps()
+    check_notify_mutes()
     live = check_yahoo()
     check_telegram()
     check_db()
