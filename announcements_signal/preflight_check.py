@@ -44,12 +44,46 @@ def report(ok, label, detail=""):
     print(f"{OK if ok else FAIL} {label}" + (f" — {detail}" if detail else ""))
 
 
+def _env_loader():
+    """env_loader from the repo root, importable regardless of cwd."""
+    try:
+        import env_loader
+        return env_loader
+    except ImportError:
+        pass
+    import importlib.util
+    root = HERE.resolve().parent
+    if str(root) not in sys.path:
+        sys.path.append(str(root))
+    try:
+        import env_loader
+        return env_loader
+    except ImportError:
+        spec = importlib.util.spec_from_file_location(
+            "_market_env_loader", root / "env_loader.py")
+        if not spec or not spec.loader:
+            return None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+
+def _resolved(setting):
+    """(value, env var name) for a per-module setting, shared value fallback."""
+    loader = _env_loader()
+    if loader is None:
+        return os.environ.get(setting, ""), setting
+    return (loader.module_setting(setting, "announcements"),
+            loader.module_setting_source(setting, "announcements") or setting)
+
+
 def check_env():
     import announcements_config  # noqa: F401  (auto-loads .env)
-    for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
-        report(bool(os.environ.get(key)), f"env: {key}",
-               "set" if os.environ.get(key) else
-               "MISSING — cp .env.example .env and fill in (cron has no BASH_ENV here!)")
+    for setting in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
+        value, source = _resolved(setting)
+        report(bool(value), f"env: {setting}",
+               f"set via {source}" if value else
+               "MISSING — put it in /opt/market/.env (see docs/telegram-channels.md)")
 
 
 def check_deps():
@@ -93,7 +127,8 @@ def check_bursa():
 
 def check_telegram():
     import requests
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    token, _ = _resolved("TELEGRAM_BOT_TOKEN")
+    chat_id, chat_source = _resolved("TELEGRAM_CHAT_ID")
     if not token:
         report(False, "Telegram getMe", "no token")
         return
@@ -101,6 +136,10 @@ def check_telegram():
         r = requests.get(f"https://api.telegram.org/bot{token}/getMe", timeout=10).json()
         report(r.get("ok", False), "Telegram getMe",
                f"bot @{r['result']['username']}" if r.get("ok") else str(r.get("description")))
+        if chat_id:
+            print(f"{OK} Telegram channel — {chat_id} (via {chat_source})")
+        else:
+            report(False, "Telegram channel", "no TELEGRAM_CHAT_ID resolved")
     except Exception as e:
         report(False, "Telegram API", str(e))
 
@@ -196,8 +235,9 @@ def check_ireport():
 
 def send_test():
     from telegram_bot import send_telegram_message
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-    chat = os.environ.get("TELEGRAM_CHAT_ID", "")
+    token, _ = _resolved("TELEGRAM_BOT_TOKEN")
+    chat, chat_source = _resolved("TELEGRAM_CHAT_ID")
+    print(f"{OK} test alert target — {chat} (via {chat_source})")
     ok = send_telegram_message(
         token, chat,
         "🧪 <b>announcements_signal preflight test</b>\n\n"

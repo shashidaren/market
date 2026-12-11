@@ -56,17 +56,27 @@ def report(ok, label, detail=""):
     print(f"{OK if ok else FAIL} {label}" + (f" — {detail}" if detail else ""))
 
 
+def _resolved(setting):
+    """(value, env var name) for a per-module setting, shared value fallback."""
+    from env_loader import module_setting, module_setting_source
+    return (module_setting(setting, "fx"),
+            module_setting_source(setting, "fx") or setting)
+
+
 def check_env():
     root = load_env(local_dir=HERE, force=True)
     print(f"{OK if root.is_file() else WARN} secrets file — {root}"
           + ("" if root.is_file() else " missing (create from .env.example)"))
-    for key, required in [("TELEGRAM_BOT_TOKEN", True), ("TELEGRAM_CHAT_ID", True),
-                          ("SIGNAL_MODE", False), ("FINNHUB_API_KEY", False)]:
-        val = os.environ.get(key, "")
+    for setting, required in [("TELEGRAM_BOT_TOKEN", True), ("TELEGRAM_CHAT_ID", True),
+                              ("SIGNAL_MODE", False), ("FINNHUB_API_KEY", False)]:
         if required:
-            report(bool(val), f"env: {key}", "set" if val else "MISSING — put in /opt/market/.env")
+            val, source = _resolved(setting)
+            report(bool(val), f"env: {setting}",
+                   f"set via {source}" if val else
+                   "MISSING — put in /opt/market/.env (see docs/telegram-channels.md)")
         else:
-            print(f"{OK if val else WARN} env: {key} — {'set' if val else 'not set (optional)'}")
+            val = os.environ.get(setting, "")
+            print(f"{OK if val else WARN} env: {setting} — {'set' if val else 'not set (optional)'}")
 
 
 def check_deps():
@@ -92,7 +102,10 @@ def check_yahoo():
 
 def check_telegram(send_test=False):
     import requests
-    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
+    token, _ = _resolved("TELEGRAM_BOT_TOKEN")
+    chat, chat_source = _resolved("TELEGRAM_CHAT_ID")
+    if chat:
+        print(f"{OK} Telegram channel — {chat} (via {chat_source})")
     if not token:
         report(False, "Telegram getMe", "no token")
         return

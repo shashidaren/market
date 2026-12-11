@@ -140,8 +140,13 @@ DB_PATH = os.environ.get(
 # TELEGRAM
 # ============================================================
 
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+# Per-module routing: INDICES_TELEGRAM_BOT_TOKEN / INDICES_TELEGRAM_CHAT_ID
+# win over the shared TELEGRAM_* values, so indices alerts can post to their
+# own channel. See docs/telegram-channels.md.
+from env_loader import module_setting  # noqa: E402
+
+TELEGRAM_BOT_TOKEN = module_setting("TELEGRAM_BOT_TOKEN", "indices")
+TELEGRAM_CHAT_ID = module_setting("TELEGRAM_CHAT_ID", "indices")
 
 MESSAGE_PREFIX = "📊 [INDICES]"
 

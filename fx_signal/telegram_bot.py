@@ -59,6 +59,24 @@ PRICES_DB_PATH        = Path(__file__).parent / "prices.db"
 TELEGRAM_API_BASE     = "https://api.telegram.org"
 REQUEST_TIMEOUT_SECS  = 10
 
+# Per-module Telegram routing: FX_TELEGRAM_CHAT_ID (and FX_TELEGRAM_BOT_TOKEN)
+# win over the shared TELEGRAM_CHAT_ID / TELEGRAM_BOT_TOKEN, so fx alerts can
+# go to their own channel while everything else keeps working unchanged.
+# See docs/telegram-channels.md.
+_MODULE = "fx"
+try:
+    from env_loader import module_setting as _module_setting
+except ImportError:
+    # Repo root not importable (unusual — fx_config normally adds it).
+    # Append, never insert: this module's own files must keep winning.
+    if str(Path(__file__).resolve().parent.parent) not in sys.path:
+        sys.path.append(str(Path(__file__).resolve().parent.parent))
+    try:
+        from env_loader import module_setting as _module_setting
+    except ImportError:  # very old checkout: shared values only
+        def _module_setting(setting, module, fallback=None):
+            return os.environ.get(setting) or ("" if fallback is None else fallback)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -655,13 +673,26 @@ def send_telegram_message(token: str, chat_id: str, text: str) -> bool:
 # Main
 # ------------------------------------------------------------------
 
+def resolve_credentials() -> tuple[str, str]:
+    """(token, chat_id) for fx, with the shared values as fallback."""
+    return (
+        _module_setting("TELEGRAM_BOT_TOKEN", _MODULE),
+        _module_setting("TELEGRAM_CHAT_ID", _MODULE),
+    )
+
+
 def main() -> None:
-    token   = os.environ.get("TELEGRAM_BOT_TOKEN")
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+    token, chat_id = resolve_credentials()
 
     if not token or not chat_id:
-        log.error("TELEGRAM_BOT_TOKEN and/or TELEGRAM_CHAT_ID not set.")
+        log.error(
+            "Telegram not configured: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID "
+            "(or FX_TELEGRAM_BOT_TOKEN / FX_TELEGRAM_CHAT_ID) in /opt/market/.env "
+            "— see docs/telegram-channels.md."
+        )
         sys.exit(1)
+
+    log.info("Telegram target: chat_id=%s", chat_id)
 
     conn = sqlite3.connect(PRICES_DB_PATH)
     conn.execute("PRAGMA journal_mode=WAL;")

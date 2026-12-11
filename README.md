@@ -50,9 +50,15 @@ python3 tickers.py suggest --days 7
 ## Tests
 
 ```bash
-python3 -m unittest test_tickers.py test_top_mover.py test_insider_movers.py test_yahoo_client.py test_institutions.py
+python3 -m unittest test_tickers.py test_top_mover.py test_insider_movers.py test_yahoo_client.py test_institutions.py test_telegram_chat_id.py
 cd announcements_signal && python3 -m unittest test_telegram_bot.py
 ./test_autosync.sh
 ```
+
+## Telegram setup
+
+Token from **@BotFather**, channel from the Telegram app, chat id from
+`python3 telegram_chat_id.py`. One channel or one per module — see
+**[`docs/telegram-channels.md`](docs/telegram-channels.md)**.
 
 For information only, not investment advice.

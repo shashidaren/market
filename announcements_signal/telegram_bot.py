@@ -32,12 +32,57 @@ import sys
 import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import requests
 
 from collector import DB_PATH
 from price_context import get_price_context, format_price_block
 from ireport_filter import analyze_stock, load_portfolio, ALLOWED_DECISIONS
+
+# Per-module Telegram routing: ANNOUNCEMENTS_TELEGRAM_CHAT_ID (and
+# ..._BOT_TOKEN) win over the shared TELEGRAM_CHAT_ID / TELEGRAM_BOT_TOKEN.
+# See docs/telegram-channels.md.
+#
+# env_loader.py lives in the repo root, which is NOT on sys.path when cron
+# runs `cd announcements_signal && python3 telegram_bot.py`. Append (never
+# insert) the root so this module's own collector.py/price_context.py keep
+# winning the import, and fall back to a file-path load if even that fails.
+_MODULE = "announcements"
+
+
+def _load_module_setting():
+    try:
+        from env_loader import module_setting  # repo root on sys.path
+        return module_setting
+    except ImportError:
+        pass
+
+    root = Path(__file__).resolve().parent.parent
+    if str(root) not in sys.path:
+        sys.path.append(str(root))
+    try:
+        from env_loader import module_setting
+        return module_setting
+    except ImportError:
+        pass
+
+    loader_file = root / "env_loader.py"
+    if loader_file.is_file():
+        import importlib.util as _ilu
+        spec = _ilu.spec_from_file_location("_market_env_loader", loader_file)
+        if spec and spec.loader:
+            mod = _ilu.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod.module_setting
+
+    def _shared_only(setting, module, fallback=None):
+        return os.environ.get(setting) or ("" if fallback is None else fallback)
+
+    return _shared_only
+
+
+_module_setting = _load_module_setting()
 
 TELEGRAM_API_BASE = "https://api.telegram.org"
 REQUEST_TIMEOUT   = 10
@@ -502,13 +547,27 @@ def send_telegram_message(token: str, chat_id: str, text: str) -> bool:
 
 # ─── Main ──────────────────────────────────────────────────────────
 
+def resolve_credentials() -> tuple[str, str]:
+    """(token, chat_id) for this module, with the shared values as fallback."""
+    return (
+        _module_setting("TELEGRAM_BOT_TOKEN", _MODULE),
+        _module_setting("TELEGRAM_CHAT_ID", _MODULE),
+    )
+
+
 def main() -> None:
-    token   = os.environ.get("TELEGRAM_BOT_TOKEN")
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+    token, chat_id = resolve_credentials()
 
     if not token or not chat_id:
-        log.error("TELEGRAM_BOT_TOKEN and/or TELEGRAM_CHAT_ID not set.")
+        log.error(
+            "Telegram not configured: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID "
+            "(or ANNOUNCEMENTS_TELEGRAM_BOT_TOKEN / ANNOUNCEMENTS_TELEGRAM_CHAT_ID) "
+            "in /opt/market/.env — see docs/telegram-channels.md."
+        )
         sys.exit(1)
+
+    log.info("Telegram target: chat_id=%s bot=%s…", chat_id,
+             token.split(":", 1)[0] if ":" in token else "(set)")
 
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA journal_mode=WAL;")
