@@ -11,6 +11,8 @@ the common causes instead of leaving you with a blank page:
     python3 telegram_chat_id.py @my_signal_channel # resolve a PUBLIC channel directly
     python3 telegram_chat_id.py --drop-webhook     # clear a webhook that blocks getUpdates
     python3 telegram_chat_id.py --token 123:abc    # token not in .env yet
+    python3 telegram_chat_id.py --send-test        # post a probe to TELEGRAM_CHAT_ID
+    python3 telegram_chat_id.py @my_channel --send-test   # ...or to an explicit chat
 
 Token lookup order: --token, TELEGRAM_BOT_TOKEN (process env or /opt/market/.env).
 
@@ -141,6 +143,41 @@ def _normalise_target(raw: str) -> str:
     return target
 
 
+SEND_TEST_TEXT = (
+    "✅ <b>market stack — Telegram test</b>\n\n"
+    "If you can read this in the channel, the bot token and chat id are "
+    "correct and the bot has permission to post.\n"
+    "No signal was sent; nothing was queued."
+)
+
+
+def send_test(token: str, chat: str, text: str = SEND_TEST_TEXT) -> dict:
+    """Post one message to `chat` through the real sendMessage path."""
+    return api(token, "sendMessage", {
+        "chat_id": chat,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": "true",
+    })
+
+
+def _explain_send_failure(description: str) -> None:
+    low = description.lower()
+    if "chat not found" in low:
+        print("  → the chat id is wrong, or the bot was never added to that "
+              "channel/group.", file=sys.stderr)
+    elif "not enough rights" in low or "have no rights" in low:
+        print("  → the bot is in the chat but not allowed to post; make it an "
+              "administrator with 'Post Messages'.", file=sys.stderr)
+    elif "bot was blocked" in low:
+        print("  → the user/channel blocked the bot; unblock it first.", file=sys.stderr)
+    elif "chat_write_forbidden" in low:
+        print("  → posting is forbidden in that channel (read-only / no admin right).",
+              file=sys.stderr)
+    elif "too many requests" in low:
+        print("  → rate limited by Telegram; wait a minute and retry.", file=sys.stderr)
+
+
 def _print_no_chats(me: dict) -> None:
     bot = me.get("username") or "your bot"
     print("No chat was visible to the bot. That is the usual 'blank page'.")
@@ -159,6 +196,22 @@ def _print_no_chats(me: dict) -> None:
     print("  • Still stuck → forward one channel post to @userinfobot.")
 
 
+def _probe(token: str, chat_id: str) -> int:
+    """Send the probe and report clearly; 0 = delivered."""
+    print()
+    print(f"sending test message to {chat_id} …")
+    try:
+        msg = send_test(token, chat_id)
+    except TelegramError as exc:
+        print(f"NOT DELIVERED — {exc.description}", file=sys.stderr)
+        _explain_send_failure(exc.description)
+        return 1
+    print(f"DELIVERED ✅  (message_id {msg.get('message_id')}, "
+          f"chat {msg.get('chat', {}).get('title') or chat_id})")
+    print("Check the channel — this is the same code path the real alerts use.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="Find TELEGRAM_CHAT_ID for a Telegram channel or group.")
@@ -167,6 +220,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--token", help="bot token (default: TELEGRAM_BOT_TOKEN)")
     ap.add_argument("--drop-webhook", action="store_true",
                     help="call deleteWebhook first (it blocks getUpdates)")
+    ap.add_argument("--send-test", action="store_true",
+                    help="post one probe message to the resolved chat")
     ap.add_argument("--updates-limit", type=int, default=100,
                     help="how many pending updates to inspect (default 100)")
     args = ap.parse_args(argv)
@@ -197,7 +252,18 @@ def main(argv: list[str] | None = None) -> int:
             print(describe(chat))
             print()
             print(env_block(chat))
+            if args.send_test:
+                return _probe(token, str(chat.get("id")))
             return 0
+
+        if args.send_test:
+            chat_id = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+            if not chat_id:
+                print("No TELEGRAM_CHAT_ID to test — pass a chat "
+                      "(e.g. @my_channel) or set it in /opt/market/.env.",
+                      file=sys.stderr)
+                return 1
+            return _probe(token, chat_id)
 
         updates = api(token, "getUpdates", {"limit": args.updates_limit})
         chats = chats_from_updates(updates)

@@ -75,14 +75,34 @@ line. Use the per-module variables above instead:
 */5 * * * * BASH_ENV=/opt/market/.env /opt/market/fx_signal/run_pipeline.sh
 ```
 
-## 5. Verify
+## 5. Test before trusting it
+
+Cheapest check — no database, no signal, no queue touched:
 
 ```bash
-cd /opt/market/fx_signal        && python3 preflight_check.py --send-test
-cd /opt/market/indices_signal   && python3 preflight_check.py --send-test
-cd /opt/market/announcements_signal && python3 preflight_check.py --send-test
-./check_all.sh --send-test      # all three in one go
+python3 telegram_chat_id.py --send-test              # probe TELEGRAM_CHAT_ID
+python3 telegram_chat_id.py @my_channel --send-test  # probe one specific chat
 ```
 
-Each preflight prints which channel it resolved to, so a wrong mapping is
-visible before a real signal goes out.
+It prints `DELIVERED ✅ (message_id …)` or the exact Telegram error with the
+fix (`chat not found` = bad id / bot not in the chat; `not enough rights` =
+make it administrator with "Post Messages").
+
+Per-module end-to-end (formats a fake signal, not recorded anywhere):
+
+```bash
+cd /opt/market/fx_signal            && python3 preflight_check.py --send-test
+cd /opt/market/indices_signal       && python3 preflight_check.py --send-test
+cd /opt/market/announcements_signal && python3 preflight_check.py --send-test
+./check_all.sh --send-test          # all three, plus the hardcoded-id guard
+```
+
+Each preflight prints the resolved chat id **and the variable that supplied
+it**, so a wrong mapping is visible before a real signal goes out.
+
+### Is anything hardcoded?
+
+`./check_all.sh` fails if a real chat id (a `-100…` number or a `@channel`
+handle assigned to `TELEGRAM_CHAT_ID`) appears in a `.py`, `.sh` or
+`.service` file. Ids belong in `/opt/market/.env`, which is git-ignored.
+Test fixtures and `docs/` are excluded.
