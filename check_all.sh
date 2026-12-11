@@ -48,6 +48,48 @@ run_preflight "fx_signal"            "fx_signal"            "$SEND_TEST"
 run_preflight "indices_signal"       "indices_signal"       "$SEND_TEST"
 run_preflight "announcements_signal" "announcements_signal" "$SEND_TEST"
 
+# ── 1b. Secrets hygiene: chat ids belong in .env, not in code ──
+banner "telegram config (hardcoded ids?)"
+if python3 - <<'EOF'
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(".")
+SKIP_DIRS = {".git", "__pycache__", "node_modules", "venv", ".venv", "archive"}
+CODE = {".py", ".sh", ".service"}
+# A real chat id is a long -100… number or a @channel handle assigned to
+# TELEGRAM_CHAT_ID. Test fixtures and docs are excluded below.
+BAD_ID = re.compile(r"""TELEGRAM_CHAT_ID\s*[=:]\s*['"]?(-100\d{7,}|@[A-Za-z][A-Za-z0-9_]{3,})""")
+bad = []
+for path in ROOT.rglob("*"):
+    if not path.is_file() or path.suffix not in CODE:
+        continue
+    if SKIP_DIRS & set(path.parts) or path.name.startswith("test_"):
+        continue
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        continue
+    for num, line in enumerate(text.splitlines(), 1):
+        if "os.environ" in line or "os.getenv" in line or "${" in line:
+            continue        # runtime lookup, not a literal
+        m = BAD_ID.search(line)
+        if m:
+            bad.append(f"{path}:{num}  {m.group(1)}")
+if bad:
+    print("[FAIL] chat id hardcoded in source — move it to /opt/market/.env:")
+    for b in bad:
+        print("       " + b)
+    sys.exit(1)
+print("[ OK ] no chat id hardcoded in source (all from .env)")
+EOF
+then
+    PASS+=("telegram config")
+else
+    FAIL+=("telegram config")
+fi
+
 # ── 2. Root collector / scorer (news pipeline) ──────────────
 banner "collector / scorer (news.db)"
 python3 - <<'EOF'

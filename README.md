@@ -58,7 +58,8 @@ cd announcements_signal && python3 -m unittest test_telegram_bot.py
 ## Telegram setup
 
 Token from **@BotFather**, channel from the Telegram app, chat id from
-`python3 telegram_chat_id.py`. One channel or one per module — see
+`python3 telegram_chat_id.py` — then `python3 telegram_chat_id.py --send-test`
+to prove the bot can post. One channel or one per module — see
 **[`docs/telegram-channels.md`](docs/telegram-channels.md)**.
 
 For information only, not investment advice.

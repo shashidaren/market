@@ -475,3 +475,7 @@ variables first, then falls back:
 - Preflights now print the resolved channel **and the variable that
   supplied it**, so a wrong mapping shows up before a real alert fires.
 - Docs: `docs/telegram-channels.md`. Tests: `test_telegram_chat_id.py`.
+- `python3 telegram_chat_id.py --send-test` posts one probe message through
+  the real `sendMessage` path (no DB, no queue) and explains failures.
+- `check_all.sh` now FAILs if a real chat id (`-100…` / `@channel`) is
+  hardcoded in a `.py`/`.sh`/`.service` file — ids belong in `.env`.

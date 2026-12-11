@@ -137,5 +137,89 @@ class ApiTest(unittest.TestCase):
         self.assertIn("TELEGRAM_CHAT_ID=-100777", printed)
 
 
+class SendTestTest(unittest.TestCase):
+    """--send-test uses the same sendMessage path as the live bots."""
+
+    def _run(self, argv, api_side_effect):
+        from unittest import mock
+        with mock.patch.object(t, "api", side_effect=api_side_effect), \
+             mock.patch("builtins.print") as out:
+            code = t.main(["--token", "1:realish", "--send-test", *argv])
+        printed = "\n".join(str(c.args[0]) for c in out.call_args_list if c.args)
+        return code, printed
+
+    def test_delivered_reports_message_id(self):
+        code, printed = self._run(
+            ["@chan"],
+            [{"username": "mybot"}, {}, {"id": -100777, "type": "channel",
+                                         "title": "Idx", "username": "idx"},
+             {"message_id": 42, "chat": {"id": -100777, "title": "Idx"}}])
+        self.assertEqual(code, 0)
+        self.assertIn("DELIVERED", printed)
+        self.assertIn("42", printed)
+
+    def test_uses_telegram_chat_id_when_no_target(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"TELEGRAM_CHAT_ID": "-100555"}, clear=False), \
+             mock.patch.object(t, "api", side_effect=[
+                 {"username": "mybot"}, {},
+                 {"message_id": 7, "chat": {"id": -100555, "title": "B"}}]) as api, \
+             mock.patch("builtins.print") as out:
+            self.assertEqual(t.main(["--token", "1:realish", "--send-test"]), 0)
+        self.assertEqual(api.call_args_list[-1].args[1], "sendMessage")
+        self.assertEqual(api.call_args_list[-1].args[2]["chat_id"], "-100555")
+        self.assertIn("delivered", "\n".join(
+            str(c.args[0]) for c in out.call_args_list if c.args).lower())
+
+    def test_no_chat_configured_is_an_error(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"TELEGRAM_CHAT_ID": ""}, clear=False), \
+             mock.patch.object(t, "api", side_effect=[{"username": "mybot"}, {}]), \
+             mock.patch("builtins.print"):
+            self.assertEqual(t.main(["--token", "1:realish", "--send-test"]), 1)
+
+    def test_not_enough_rights_is_reported_with_hint(self):
+        from unittest import mock
+        with mock.patch.object(t, "api", side_effect=[
+                {"username": "mybot"}, {},
+                {"id": -100777, "type": "channel", "title": "Idx"},
+                t.TelegramError("sendMessage",
+                                "Bad Request: not enough rights to send text "
+                                "messages to the chat", 400)]), \
+             mock.patch("builtins.print") as out:
+            code = t.main(["--token", "1:realish", "@idx", "--send-test"])
+        self.assertEqual(code, 1)
+        err = " ".join(str(a) for c in out.call_args_list for a in c.args).lower()
+        self.assertIn("administrator", err)
+        self.assertIn("post messages", err)
+
+    def test_chat_not_found_is_reported(self):
+        from unittest import mock
+        with mock.patch.object(t, "api", side_effect=[
+                {"username": "mybot"}, {},
+                {"id": -100777, "type": "channel", "title": "Idx"},
+                t.TelegramError("sendMessage", "Bad Request: chat not found", 400)]), \
+             mock.patch("builtins.print") as out:
+            self.assertEqual(t.main(["--token", "1:realish", "@nope", "--send-test"]), 1)
+        err = " ".join(str(a) for c in out.call_args_list for a in c.args).lower()
+        self.assertIn("chat id is wrong", err)
+
+    def test_getchat_failure_explains_it(self):
+        from unittest import mock
+        with mock.patch.object(t, "api", side_effect=[
+                {"username": "mybot"}, {},
+                t.TelegramError("getChat", "Bad Request: chat not found", 400)]), \
+             mock.patch("builtins.print") as out:
+            self.assertEqual(t.main(["--token", "1:realish", "@nope"]), 1)
+        err = " ".join(str(a) for c in out.call_args_list for a in c.args).lower()
+        self.assertIn("admin", err)
+
+    def test_probe_text_says_it_is_not_a_signal(self):
+        self.assertIn("No signal was sent", t.SEND_TEST_TEXT)
+        self.assertIn("market stack", t.SEND_TEST_TEXT)
+
+
 if __name__ == "__main__":
     unittest.main()
