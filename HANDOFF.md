@@ -446,3 +446,32 @@ relative instead of moving the date forward.
   ```
 - **Branch/PR hygiene**: `WORKFLOW.md` describes the two lines of history and
   how autosync changes them.
+
+---
+
+## 9. Telegram channels — one per module (2026-12-11)
+
+Before: all three senders read `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, so
+every module posted to the same chat. Now each sender resolves its own
+variables first, then falls back:
+
+| Module | chat override | token override |
+|---|---|---|
+| `announcements_signal` | `ANNOUNCEMENTS_TELEGRAM_CHAT_ID` | `ANNOUNCEMENTS_TELEGRAM_BOT_TOKEN` |
+| `fx_signal` | `FX_TELEGRAM_CHAT_ID` | `FX_TELEGRAM_BOT_TOKEN` |
+| `indices_signal` | `INDICES_TELEGRAM_CHAT_ID` | `INDICES_TELEGRAM_BOT_TOKEN` |
+
+- Helper: `env_loader.module_setting()` / `module_setting_source()`; empty
+  values are "not set", so a blank key in `.env` keeps shared behaviour.
+- **Do not put the chat id on the cron line** for fx/indices: their
+  `run_pipeline.sh` `source`s `/opt/market/.env`, which overwrites it.
+- `announcements_signal` runs with its own directory as cwd, so
+  `env_loader` is imported via sys.path-append + file-path fallback (same
+  pattern as `price_context.py`). Do not "simplify" that back to a bare
+  `from env_loader import ...` — it silently pins alerts to the shared
+  channel. `test_telegram_bot.TelegramRoutingTest` guards it.
+- `python3 telegram_chat_id.py [@channel|--drop-webhook]` prints the
+  `TELEGRAM_CHAT_ID=...` line and explains empty `getUpdates`.
+- Preflights now print the resolved channel **and the variable that
+  supplied it**, so a wrong mapping shows up before a real alert fires.
+- Docs: `docs/telegram-channels.md`. Tests: `test_telegram_chat_id.py`.

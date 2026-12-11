@@ -91,6 +91,42 @@ def root_env_path() -> Path:
     return _REPO_ROOT / ".env"
 
 
+def module_setting(setting: str, module: str, fallback: str | None = None) -> str:
+    """
+    Read a setting that can be overridden per module.
+
+    Resolution order (first non-empty wins):
+
+        <MODULE>_<SETTING>   e.g. FX_TELEGRAM_CHAT_ID
+        <SETTING>            e.g. TELEGRAM_CHAT_ID  (shared default)
+        fallback             e.g. "" if not given
+
+    This is how fx / indices / announcements can post to different Telegram
+    channels while a single TELEGRAM_CHAT_ID still keeps one channel setup
+    working unchanged. Empty values are treated as "not set", so leaving
+    the module-specific key blank in .env keeps the shared behaviour.
+    """
+    specific = f"{module.upper().replace('-', '_')}_{setting}"
+    for key in (specific, setting):
+        val = (os.environ.get(key) or "").strip()
+        if val:
+            return val
+    return "" if fallback is None else fallback
+
+
+def module_setting_source(setting: str, module: str) -> str:
+    """Name of the env var that supplied `setting` ("" when unset).
+
+    Handy for preflight output: it shows whether a module is on its own
+    channel or still sharing the global one.
+    """
+    specific = f"{module.upper().replace('-', '_')}_{setting}"
+    for key in (specific, setting):
+        if (os.environ.get(key) or "").strip():
+            return key
+    return ""
+
+
 if __name__ == "__main__":
     p = load_env(force=True)
     keys = sorted(
@@ -100,6 +136,9 @@ if __name__ == "__main__":
         in (
             "TELEGRAM_BOT_TOKEN",
             "TELEGRAM_CHAT_ID",
+            "FX_TELEGRAM_CHAT_ID",
+            "INDICES_TELEGRAM_CHAT_ID",
+            "ANNOUNCEMENTS_TELEGRAM_CHAT_ID",
             "FINNHUB_API_KEY",
             "SIGNAL_MODE",
             "IREPORT_FILTER",
@@ -110,3 +149,11 @@ if __name__ == "__main__":
         v = os.environ.get(k, "")
         shown = (v[:4] + "…" + v[-4:]) if len(v) > 12 else ("(set)" if v else "(empty)")
         print(f"  {k}={shown}")
+
+    print("\nper-module Telegram routing:")
+    for module in ("fx", "indices", "announcements"):
+        chat_key = module_setting_source("TELEGRAM_CHAT_ID", module) or "(unset)"
+        tok_key = module_setting_source("TELEGRAM_BOT_TOKEN", module) or "(unset)"
+        chat = module_setting("TELEGRAM_CHAT_ID", module) or "(unset)"
+        print(f"  {module:<14} chat via {chat_key:<34} token via {tok_key}")
+        print(f"  {'':<14} -> {chat}")

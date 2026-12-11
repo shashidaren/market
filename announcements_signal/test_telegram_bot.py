@@ -39,6 +39,59 @@ _stub("yfinance")
 import telegram_bot as tb  # noqa: E402
 
 
+class TelegramRoutingTest(unittest.TestCase):
+    """Per-module chat routing (docs/telegram-channels.md).
+
+    The pipeline runs `cd announcements_signal && python3 telegram_bot.py`,
+    so env_loader.py is NOT importable from the repo root. That regression
+    silently pinned every alert to the shared channel; these tests run from
+    this directory to keep it caught.
+    """
+
+    def setUp(self):
+        import os
+        from unittest import mock
+        self._mock = mock
+        self._os = os
+        self._env = mock.patch.dict(os.environ, {}, clear=False)
+        self._env.start()
+
+    def tearDown(self):
+        self._env.stop()
+
+    def _set(self, **kwargs):
+        for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
+                    "ANNOUNCEMENTS_TELEGRAM_BOT_TOKEN",
+                    "ANNOUNCEMENTS_TELEGRAM_CHAT_ID"):
+            self._os.environ.pop(key, None)
+        for key, val in kwargs.items():
+            self._os.environ[key] = val
+
+    def test_module_specific_wins(self):
+        self._set(TELEGRAM_BOT_TOKEN="111:shared", TELEGRAM_CHAT_ID="@shared",
+                  ANNOUNCEMENTS_TELEGRAM_BOT_TOKEN="222:own",
+                  ANNOUNCEMENTS_TELEGRAM_CHAT_ID="@bursa")
+        self.assertEqual(tb.resolve_credentials(), ("222:own", "@bursa"))
+
+    def test_falls_back_to_shared(self):
+        self._set(TELEGRAM_BOT_TOKEN="111:shared", TELEGRAM_CHAT_ID="@shared")
+        self.assertEqual(tb.resolve_credentials(), ("111:shared", "@shared"))
+
+    def test_mixed_override(self):
+        self._set(TELEGRAM_BOT_TOKEN="111:shared", TELEGRAM_CHAT_ID="@shared",
+                  ANNOUNCEMENTS_TELEGRAM_CHAT_ID="-100123")
+        self.assertEqual(tb.resolve_credentials(), ("111:shared", "-100123"))
+
+    def test_empty_module_value_is_not_an_override(self):
+        self._set(TELEGRAM_BOT_TOKEN="111:shared", TELEGRAM_CHAT_ID="@shared",
+                  ANNOUNCEMENTS_TELEGRAM_CHAT_ID="")
+        self.assertEqual(tb.resolve_credentials(), ("111:shared", "@shared"))
+
+    def test_nothing_configured(self):
+        self._set()
+        self.assertEqual(tb.resolve_credentials(), ("", ""))
+
+
 def _trade(tx="DISPOSAL", shares=5_000_000, score=8):
     return {
         "company_name": "TEST BHD",

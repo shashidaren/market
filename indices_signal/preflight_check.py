@@ -46,12 +46,21 @@ def report(ok, label, detail=""):
     print(f"{OK if ok else FAIL} {label}" + (f" — {detail}" if detail else ""))
 
 
+def _resolved(setting):
+    """(value, env var name) for a per-module setting, shared value fallback."""
+    from env_loader import module_setting, module_setting_source
+    return (module_setting(setting, "indices"),
+            module_setting_source(setting, "indices") or setting)
+
+
 def check_env():
     # importing indices_config auto-loads .env
     import indices_config  # noqa: F401
-    for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
-        report(bool(os.environ.get(key)), f"env: {key}",
-               "set" if os.environ.get(key) else "MISSING — check .env")
+    for setting in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
+        val, source = _resolved(setting)
+        report(bool(val), f"env: {setting}",
+               f"set via {source}" if val else
+               "MISSING — check .env (see docs/telegram-channels.md)")
 
 
 def check_deps():
@@ -77,10 +86,15 @@ def check_yahoo():
 
 def check_telegram():
     import requests
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    token, _ = _resolved("TELEGRAM_BOT_TOKEN")
+    chat, chat_source = _resolved("TELEGRAM_CHAT_ID")
     if not token:
         report(False, "Telegram getMe", "no token")
         return
+    if chat:
+        print(f"{OK} Telegram channel — {chat} (via {chat_source})")
+    else:
+        report(False, "Telegram channel", "no TELEGRAM_CHAT_ID resolved")
     try:
         r = requests.get(f"https://api.telegram.org/bot{token}/getMe", timeout=10).json()
         report(r.get("ok", False), "Telegram getMe",
